@@ -6,13 +6,16 @@
         <span class="discipline-name">{{ label }}</span>
       </div>
       <div class="discipline-stats">
-        <TimeInput
+        <SpinInput
+          v-bind="TIME_FIELD"
           class="discipline-time"
           :model-value="modelValue"
           :aria-label="`${label} time`"
           @update:model-value="handleTimeInput"
           @focus="emit('adjust-start')"
           @blur="emit('adjust-end')"
+          @adjust-start="emit('adjust-start')"
+          @adjust-end="emit('adjust-end')"
         />
         <label v-if="showDistribution" class="percentage-input">
           <input
@@ -60,14 +63,16 @@
     </div>
     
     <div v-if="paceValue" class="pace-info">
-      <input
-        type="text"
-        :value="paceInput"
+      <SpinInput
+        v-bind="discipline === 'bike' ? SPEED_FIELD : PACE_FIELD"
+        class="pace-field"
+        :model-value="paceNumber"
         :aria-label="`${label} pace or speed`"
-        @input="handlePaceInput"
-        @focus="isEditingPace = true; emit('adjust-start')"
-        @blur="finishPaceInput"
-        @keydown.enter="blurInput"
+        @update:model-value="handlePaceInput"
+        @focus="emit('adjust-start')"
+        @blur="emit('adjust-end')"
+        @adjust-start="emit('adjust-start')"
+        @adjust-end="emit('adjust-end')"
       />
       <span>{{ paceUnit }}</span>
     </div>
@@ -76,8 +81,9 @@
 
 <script setup>
 import { computed, ref, watch, nextTick } from 'vue';
-import TimeInput from './TimeInput.vue';
-import { secondsToTime, calculatePercentage } from '../utils/timeUtils';
+import SpinInput from './SpinInput.vue';
+import { secondsToTime, calculatePercentage, parsePaceInput, parseSpeedInput, formatPace } from '../utils/timeUtils';
+import { TIME_FIELD, PACE_FIELD, SPEED_FIELD } from '../utils/inputFormats';
 
 const props = defineProps({
   discipline: {
@@ -132,21 +138,10 @@ const formattedTime = computed(() => {
   return secondsToTime(props.modelValue);
 });
 
-const paceInput = ref(props.paceValue);
-const isEditingPace = ref(false);
 
 const percentage = computed(() => {
   return calculatePercentage(props.modelValue, props.totalTime);
 });
-
-watch(
-  () => props.paceValue,
-  (value) => {
-    if (!isEditingPace.value) {
-      paceInput.value = value;
-    }
-  }
-);
 
 // A rejected or clamped value leaves the prop unchanged, so Vue would not
 // re-render; snap the DOM back to the accepted value explicitly.
@@ -176,42 +171,10 @@ function finishPercentageInput(event) {
   emit('adjust-end');
 }
 
-function handlePaceInput(event) {
-  const value = event.target.value;
-  paceInput.value = value;
+const paceNumber = computed(() => (props.discipline === 'bike' ? parseSpeedInput(props.paceValue) : parsePaceInput(props.paceValue)) ?? NaN);
 
-  const normalizedValue = normalizePaceValue(value);
-  if (normalizedValue !== null) {
-    emit('update:paceInfo', normalizedValue);
-  }
-}
-
-function finishPaceInput() {
-  isEditingPace.value = false;
-
-  // The parent may clamp/reject a pace to keep locked triathlon splits valid.
-  paceInput.value = props.paceValue;
-  emit('adjust-end');
-}
-
-function normalizePaceValue(value) {
-  const rawValue = String(value || '').trim();
-  if (!rawValue) return null;
-
-  if (props.discipline === 'bike') {
-    const normalizedSpeed = rawValue.replace(',', '.');
-    if (!/^\d+(?:\.\d+)?$/.test(normalizedSpeed) || Number(normalizedSpeed) <= 0) return null;
-    return normalizedSpeed;
-  }
-
-  const match = rawValue.match(/^(\d{1,5}):([0-5]\d)$/);
-  if (!match) return null;
-
-  const minutes = Number(match[1]);
-  const secondsText = match[2];
-  const seconds = Number(secondsText);
-
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+function handlePaceInput(value) {
+  emit('update:paceInfo', props.discipline === 'bike' ? String(value) : formatPace(value));
 }
 
 function toggleLock() {
@@ -340,7 +303,7 @@ function blurInput(event) {
   color: #2c3e50;
 }
 
-.discipline-time,
+.discipline-time :deep(input),
 .percentage-input input {
   border: 1px solid #ddd;
   border-radius: 6px;
@@ -351,7 +314,10 @@ function blurInput(event) {
 }
 
 .discipline-time {
-  width: 104px;
+  width: 128px;
+}
+
+.discipline-time :deep(input) {
   padding: 6px 8px;
   font-size: 18px;
 }
@@ -377,7 +343,7 @@ function blurInput(event) {
   text-align: right;
 }
 
-.discipline-time:focus,
+.discipline-time :deep(input):focus,
 .percentage-input input:focus {
   outline: none;
   border-color: currentColor;
@@ -440,8 +406,12 @@ function blurInput(event) {
   font-style: italic;
 }
 
-.pace-info input {
-  width: 70px;
+.pace-field {
+  width: 92px;
+}
+
+.pace-info :deep(input) {
+  width: 100%;
   padding: 6px 8px;
   border: 1px solid #ddd;
   border-radius: 6px;
@@ -451,7 +421,7 @@ function blurInput(event) {
   text-align: right;
 }
 
-.pace-info input:focus {
+.pace-info :deep(input):focus {
   outline: none;
   border-color: currentColor;
 }

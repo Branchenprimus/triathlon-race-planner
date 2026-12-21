@@ -28,8 +28,8 @@
           </div>
           <div class="form-field">
             <label for="targetTime">Target Time (HH:MM:SS)</label>
-            <TimeInput id="targetTime" :model-value="config.targetTimeSeconds" @update:model-value="setTargetTime"
-              @focus="beginAdjust" @blur="endAdjust" />
+            <SpinInput id="targetTime" v-bind="TIME_FIELD" class="target-time" :model-value="config.targetTimeSeconds"
+              @update:model-value="setTargetTime" @focus="beginAdjust" @blur="endAdjust" @adjust-start="beginAdjust" @adjust-end="endAdjust" />
             <input id="targetTimeSlider" class="target-slider" type="range" :min="targetRange.min" :max="targetRange.max" step="60"
               :value="config.targetTimeSeconds" aria-label="Target time slider" :aria-valuetext="secondsToTime(config.targetTimeSeconds)"
               @pointerdown="beginAdjust" @input="onTargetSlider" @change="endAdjust" @blur="endAdjust" />
@@ -130,7 +130,8 @@
 <script setup>
 import { computed, onUnmounted, nextTick } from 'vue';
 import DisciplineSlider from './components/DisciplineSlider.vue';
-import TimeInput from './components/TimeInput.vue';
+import SpinInput from './components/SpinInput.vue';
+import { TIME_FIELD } from './utils/inputFormats.js';
 import { createRacePlanner, SPORT_OPTIONS, RACE_PRESETS } from './composables/useRacePlanner.js';
 import { secondsToTime, calculateSwimPace, calculateBikeSpeed, calculateRunPace } from './utils/timeUtils.js';
 let storage = null;
@@ -207,6 +208,7 @@ h3 { color: #2c3e50; font-size: 20px; }
 .form-field input, .form-field select, .product-row input { width: 100%; min-width: 0; padding: 11px; font-size: 16px; color: #2c3e50; background: white; border: 2px solid #e0e0e0; border-radius: 8px; }
 .form-field input:focus, .form-field select:focus, .product-row input:focus { border-color: #667eea; }
 .form-field input:disabled { background: #f5f5f5; color: #666; opacity: 1; }
+.form-field .target-time { display: flex; width: 100%; }
 .form-field input.target-slider { width: 100%; height: 8px; margin-top: 14px; padding: 0; border: 0; accent-color: #667eea; cursor: pointer; touch-action: pan-y; }
 .range-labels { display: flex; justify-content: space-between; margin-top: 4px; color: #626b77; font: 12px 'Courier New', monospace; }
 .distance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 12px; }

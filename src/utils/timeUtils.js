@@ -120,26 +120,72 @@ export function calculatePercentage(value, total) {
 
 // Made with Bob
 
+const SEPARATOR = /\s*[:.,\s]\s*/;
+
+// Leading segment as-is, following segments read like clock digits typed
+// left to right: a single digit is the tens digit ("1" -> 10, "05" -> 5).
+function splitSegments(value, count) {
+    let parts;
+    if (/^\d+$/.test(value)) {
+        if (value.length > count * 2) return null;
+        parts = value.match(/\d{1,2}/g);
+    } else {
+        parts = value.split(SEPARATOR);
+        if (parts[parts.length - 1] === '') parts.pop();
+        if (!parts.length || parts.length > count || !parts.every(part => /^\d{1,2}$/.test(part))) return null;
+    }
+    const numbers = parts.map((part, index) => index === 0 ? Number(part) : Number(part.padEnd(2, '0')));
+    if (numbers.slice(1).some(n => n > 59)) return null;
+    while (numbers.length < count) numbers.push(0);
+    return numbers;
+}
+
 /**
- * Parse a user-typed duration leniently.
- * Accepts H:MM:SS / HH:MM:SS (also with "." or space as separator, single-digit
- * segments such as 1:5:0) and plain digits read right-aligned as HHMMSS
- * (e.g. "13000" -> 01:30:00, "4500" -> 00:45:00).
+ * Parse a user-typed duration, hours first.
+ * "12" -> 12:00:00, "12:1" / "12.1" / "12,1" -> 12:10:00, "1:5:3" -> 01:50:30,
+ * "1:05" -> 01:05:00, "1230" -> 12:30:00, "01:30:00" -> 01:30:00.
  * @param {string} text - User input
  * @returns {number|null} Seconds, or null if the input is not a valid duration
  */
 export function parseTimeInput(text) {
     if (typeof text !== 'string') return null;
-    const value = text.trim();
-    let parts;
-    if (/^\d{1,6}$/.test(value)) {
-        const padded = value.padStart(6, '0');
-        parts = [padded.slice(0, 2), padded.slice(2, 4), padded.slice(4, 6)];
-    } else {
-        parts = value.split(/\s*[:.\s]\s*/);
-        if (parts.length !== 3 || !parts.every(part => /^\d{1,2}$/.test(part))) return null;
-    }
-    const [hours, minutes, seconds] = parts.map(Number);
-    if (minutes > 59 || seconds > 59) return null;
+    const parts = splitSegments(text.trim(), 3);
+    if (!parts) return null;
+    const [hours, minutes, seconds] = parts;
     return hours * 3600 + minutes * 60 + seconds;
+}
+
+/**
+ * Parse a user-typed pace, minutes first ("5" -> 5:00, "5:3" / "5.3" / "5,3" -> 5:30).
+ * @param {string} text - User input
+ * @returns {number|null} Seconds per unit, or null if invalid
+ */
+export function parsePaceInput(text) {
+    if (typeof text !== 'string') return null;
+    const parts = splitSegments(text.trim(), 2);
+    if (!parts) return null;
+    return parts[0] * 60 + parts[1];
+}
+
+/**
+ * Format seconds per unit as M:SS.
+ * @param {number} seconds
+ * @returns {string}
+ */
+export function formatPace(seconds) {
+    const total = Math.max(0, Math.round(seconds));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Parse a speed in km/h, accepting decimal point or comma.
+ * @param {string} text
+ * @returns {number|null}
+ */
+export function parseSpeedInput(text) {
+    if (typeof text !== 'string') return null;
+    const value = text.trim().replace(',', '.');
+    if (!/^\d+(?:\.\d+)?$/.test(value)) return null;
+    const speed = Number(value);
+    return speed > 0 ? speed : null;
 }

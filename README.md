@@ -7,6 +7,9 @@ Vue 3 race planning for **Triathlon, Radrennen, Lauf and Schwimmen**. Pace and N
 1. Select a sport using the four top tabs. Arrow Left/Right and Home/End navigate the tabs; Tab moves into the active plan.
 2. Choose a distance preset, or **Custom** to edit distances in kilometres (e.g. `0.4` = 400 m). Each sport retains its own selected preset, distances, splits and lock settings while switching.
 3. Edit the target or discipline time as `HH:MM:SS`, move a slider, or edit pace/speed. Swim pace uses `MM:SS /100m`, run pace `MM:SS min/km`, cycling speed `km/h` (decimal point or comma).
+   - Times are read hours first: `12` → 12:00:00, `12:1` / `12.1` / `12,1` → 12:10:00, `1:05` → 01:05:00, `1230` → 12:30:00. Paces work the same way minutes first (`5,3` → 5:30).
+   - Every time, pace and speed field has up/down spinners (hold to repeat) and ArrowUp/ArrowDown (Shift = ×10): times step by 1 minute, paces by 1 second, speed by 0.1 km/h. Esc reverts an edit.
+   - The target time also has a slider whose range is derived from the distances.
 4. Nutrition immediately uses the **actual active race duration**. Single-sport races contain only that sport, with no transitions or hidden triathlon splits. Editing a single-sport duration or pace changes its total and target time, rather than redistributing it back to a fixed target.
 
 Times and distances in presets are editable **planning examples**, not actual event data or performance recommendations. Invalid, negative and non-finite inputs are rejected; invalid partial text is restored on blur. Zero duration/distance is allowed; pace editing requires a positive distance. Time inputs support up to `99:59:59`. Distances and nutrition amounts accept finite values from 0 to 1,000,000; body weight must be positive.
