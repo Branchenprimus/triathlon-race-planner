@@ -7,6 +7,11 @@ export const STORAGE_KEY = 'triathlon-race-planner:v2';
 const LEGACY_KEY = 'triathlon-race-planner:v1';
 const MAX_SECONDS = 359999;
 const MAX_VALUE = 1000000;
+// Planning bounds for sliders, in seconds per km: deliberately wide "fast" and
+// "slow" paces (swim 1:00–4:00/100m, bike 55–12 km/h, run 2:30–12:00/km).
+const FAST_RATE = { swim: 600, bike: 3600 / 55, run: 150 };
+const SLOW_RATE = { swim: 2400, bike: 300, run: 720 };
+const TRANSITION_MAX = 600;
 export const SPORT_OPTIONS = [
   { value: 'triathlon', label: 'Triathlon' },
   { value: 'cycling', label: 'Radrennen' },
@@ -120,12 +125,15 @@ function load(storage) {
 }
 
 // Integer allocation keeps the exact total, even with zero-valued legs or rounding.
-function allocate(config, keys, total) {
+// Weights default to the current splits; during a slider/typing gesture the
+// snapshot taken at its start is used, so dragging back and forth (or through
+// zero) never erodes the original proportions.
+function allocate(config, keys, total, weights = config.disciplines) {
   if (!keys.length) return;
-  const previous = keys.reduce((sum, key) => sum + config.disciplines[key], 0);
+  const previous = keys.reduce((sum, key) => sum + weights[key], 0);
   let remaining = total;
   keys.forEach((key, index) => {
-    const value = index === keys.length - 1 ? remaining : Math.min(remaining, Math.round(total * (previous ? config.disciplines[key] / previous : 1 / keys.length)));
+    const value = index === keys.length - 1 ? remaining : Math.min(remaining, Math.round(total * (previous ? weights[key] / previous : 1 / keys.length)));
     config.disciplines[key] = value;
     remaining -= value;
   });
@@ -148,6 +156,30 @@ export function createRacePlanner(storage = null) {
       carbsPerKgHour: (carbsPerHour / Math.max(1, number(n.bodyWeight, 75))).toFixed(2),
       carbGap: Math.max(0, totalCarbs - plannedCarbs) };
   });
+  // Gesture baseline: splits at the start of a drag/edit, used as redistribution weights.
+  let baseline = null;
+  function beginAdjust() {
+    if (!baseline || baseline.sport !== state.selectedSport) baseline = { sport: state.selectedSport, disciplines: { ...config.value.disciplines } };
+  }
+  function endAdjust() { baseline = null; }
+  const weights = () => baseline?.sport === state.selectedSport ? baseline.disciplines : config.value.disciplines;
+  const lockedTotal = (exclude = null) => activeKeys.value
+    .filter(key => key !== exclude && config.value.lockedDisciplines[key]).reduce((sum, key) => sum + config.value.disciplines[key], 0);
+  const minuteFloor = value => Math.floor(value / 60) * 60;
+  const minuteCeil = value => Math.ceil(value / 60) * 60;
+  // Stable slider range that does not depend on the value being dragged.
+  const targetRange = computed(() => {
+    const c = config.value;
+    const legs = Object.keys(c.distances);
+    const fast = legs.reduce((sum, key) => sum + c.distances[key] * FAST_RATE[key], 0);
+    const slow = legs.reduce((sum, key) => sum + c.distances[key] * SLOW_RATE[key], 0) + (state.selectedSport === 'triathlon' ? 2 * TRANSITION_MAX : 0);
+    const current = c.targetTimeSeconds;
+    let min = minuteFloor(fast);
+    if (state.selectedSport === 'triathlon') min = Math.max(min, lockedTotal());
+    min = Math.min(min, current);
+    const max = Math.min(MAX_SECONDS, Math.max(minuteCeil(slow), current, min + 3600));
+    return { min, max };
+  });
   function selectSport(sport) {
     if (own(KEYS, sport)) state.selectedSport = sport;
   }
@@ -163,8 +195,14 @@ export function createRacePlanner(storage = null) {
     if (config.value.selectedPreset === '' && own(config.value.distances, key) && validNumber(value)) config.value.distances[key] = value;
   }
   function setTargetTime(value) {
-    if (!isValidTimeFormat(value)) return;
-    const seconds = timeToSeconds(value);
+    let seconds;
+    if (typeof value === 'number') {
+      if (!validNumber(value, MAX_SECONDS)) return;
+      seconds = Math.round(value);
+    } else {
+      if (!isValidTimeFormat(value)) return;
+      seconds = timeToSeconds(value);
+    }
     const c = config.value;
     if (state.selectedSport !== 'triathlon') {
       c.disciplines[activeKeys.value[0]] = seconds;
@@ -172,9 +210,9 @@ export function createRacePlanner(storage = null) {
       return;
     }
     const adjustable = activeKeys.value.filter(key => !c.lockedDisciplines[key]);
-    const lockedTotal = activeKeys.value.filter(key => c.lockedDisciplines[key]).reduce((sum, key) => sum + c.disciplines[key], 0);
-    if (!adjustable.length || seconds < lockedTotal) return;
-    allocate(c, adjustable, seconds - lockedTotal);
+    const locked = lockedTotal();
+    if (!adjustable.length || seconds < locked) return;
+    allocate(c, adjustable, seconds - locked, weights());
     c.targetTimeSeconds = seconds;
   }
   function updateDiscipline(key, value) {
@@ -188,9 +226,9 @@ export function createRacePlanner(storage = null) {
     }
     const adjustable = activeKeys.value.filter(k => k !== key && !c.lockedDisciplines[k]);
     if (!adjustable.length) return;
-    const lockedTotal = activeKeys.value.filter(k => k !== key && c.lockedDisciplines[k]).reduce((sum, k) => sum + c.disciplines[k], 0);
-    c.disciplines[key] = Math.min(seconds, c.targetTimeSeconds - lockedTotal);
-    allocate(c, adjustable, c.targetTimeSeconds - lockedTotal - c.disciplines[key]);
+    const locked = lockedTotal(key);
+    c.disciplines[key] = Math.min(seconds, c.targetTimeSeconds - locked);
+    allocate(c, adjustable, c.targetTimeSeconds - locked - c.disciplines[key], weights());
   }
   function updatePace(key, value) {
     if (!own(config.value.distances, key) || typeof value !== 'string') return;
@@ -223,6 +261,6 @@ export function createRacePlanner(storage = null) {
   const save = () => savePersistentState(storage, STORAGE_KEY, state);
   const stop = watch(state, save, { deep: true, flush: 'sync' });
   save();
-  return { state, config, activeKeys, totalSeconds, nutritionSummary, selectSport, selectPreset,
-    setDistance, setTargetTime, updateDiscipline, updatePace, toggleLock, addProduct, removeProduct, stop };
+  return { state, config, activeKeys, totalSeconds, nutritionSummary, targetRange, selectSport, selectPreset,
+    setDistance, setTargetTime, beginAdjust, endAdjust, updateDiscipline, updatePace, toggleLock, addProduct, removeProduct, stop };
 }

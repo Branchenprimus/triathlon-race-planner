@@ -119,3 +119,27 @@ export function calculatePercentage(value, total) {
 }
 
 // Made with Bob
+
+/**
+ * Parse a user-typed duration leniently.
+ * Accepts H:MM:SS / HH:MM:SS (also with "." or space as separator, single-digit
+ * segments such as 1:5:0) and plain digits read right-aligned as HHMMSS
+ * (e.g. "13000" -> 01:30:00, "4500" -> 00:45:00).
+ * @param {string} text - User input
+ * @returns {number|null} Seconds, or null if the input is not a valid duration
+ */
+export function parseTimeInput(text) {
+    if (typeof text !== 'string') return null;
+    const value = text.trim();
+    let parts;
+    if (/^\d{1,6}$/.test(value)) {
+        const padded = value.padStart(6, '0');
+        parts = [padded.slice(0, 2), padded.slice(2, 4), padded.slice(4, 6)];
+    } else {
+        parts = value.split(/\s*[:.\s]\s*/);
+        if (parts.length !== 3 || !parts.every(part => /^\d{1,2}$/.test(part))) return null;
+    }
+    const [hours, minutes, seconds] = parts.map(Number);
+    if (minutes > 59 || seconds > 59) return null;
+    return hours * 3600 + minutes * 60 + seconds;
+}

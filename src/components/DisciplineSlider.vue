@@ -6,15 +6,13 @@
         <span class="discipline-name">{{ label }}</span>
       </div>
       <div class="discipline-stats">
-        <input
+        <TimeInput
           class="discipline-time"
-          type="text"
-          :value="timeInput"
-          placeholder="HH:MM:SS"
+          :model-value="modelValue"
           :aria-label="`${label} time`"
-          @input="handleTimeInput"
-          @blur="resetTimeInput"
-          @keydown.enter="blurInput"
+          @update:model-value="handleTimeInput"
+          @focus="emit('adjust-start')"
+          @blur="emit('adjust-end')"
         />
         <label v-if="showDistribution" class="percentage-input">
           <input
@@ -24,7 +22,10 @@
             max="100"
             step="1"
             :aria-label="`${label} percentage`"
+            @focus="emit('adjust-start')"
             @input="handlePercentageInput"
+            @blur="finishPercentageInput"
+            @keydown.enter="blurInput"
           />
           <span>%</span>
         </label>
@@ -46,9 +47,14 @@
         type="range"
         :min="0"
         :max="maxValue"
+        step="1"
         :value="modelValue"
         :aria-label="`${label} duration slider`"
+        :aria-valuetext="formattedTime"
+        @pointerdown="emit('adjust-start')"
         @input="handleInput"
+        @change="emit('adjust-end')"
+        @blur="emit('adjust-end')"
         class="slider"
       />
     </div>
@@ -59,7 +65,7 @@
         :value="paceInput"
         :aria-label="`${label} pace or speed`"
         @input="handlePaceInput"
-        @focus="isEditingPace = true"
+        @focus="isEditingPace = true; emit('adjust-start')"
         @blur="finishPaceInput"
         @keydown.enter="blurInput"
       />
@@ -69,8 +75,9 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
-import { secondsToTime, timeToSeconds, isValidTimeFormat, calculatePercentage } from '../utils/timeUtils';
+import { computed, ref, watch, nextTick } from 'vue';
+import TimeInput from './TimeInput.vue';
+import { secondsToTime, calculatePercentage } from '../utils/timeUtils';
 
 const props = defineProps({
   discipline: {
@@ -119,22 +126,17 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['update:modelValue', 'update:paceInfo', 'toggle-lock']);
+const emit = defineEmits(['update:modelValue', 'update:paceInfo', 'toggle-lock', 'adjust-start', 'adjust-end']);
 
 const formattedTime = computed(() => {
   return secondsToTime(props.modelValue);
 });
 
-const timeInput = ref(formattedTime.value);
 const paceInput = ref(props.paceValue);
 const isEditingPace = ref(false);
 
 const percentage = computed(() => {
   return calculatePercentage(props.modelValue, props.totalTime);
-});
-
-watch(formattedTime, (value) => {
-  timeInput.value = value;
 });
 
 watch(
@@ -146,27 +148,32 @@ watch(
   }
 );
 
+// A rejected or clamped value leaves the prop unchanged, so Vue would not
+// re-render; snap the DOM back to the accepted value explicitly.
+async function syncDom(element, value) {
+  await nextTick();
+  if (Number(element.value) !== value()) element.value = value();
+}
+
 function handleInput(event) {
+  emit('adjust-start');
   emit('update:modelValue', parseInt(event.target.value, 10));
+  syncDom(event.target, () => props.modelValue);
 }
 
-function handleTimeInput(event) {
-  const value = event.target.value;
-  timeInput.value = value;
-
-  if (isValidTimeFormat(value)) {
-    const seconds = timeToSeconds(value);
-    emit('update:modelValue', props.showDistribution ? Math.min(seconds, props.maxValue) : seconds);
-  }
-}
-
-function resetTimeInput() {
-  timeInput.value = formattedTime.value;
+function handleTimeInput(seconds) {
+  emit('update:modelValue', props.showDistribution ? Math.min(seconds, props.maxValue) : seconds);
 }
 
 function handlePercentageInput(event) {
+  if (event.target.value.trim() === '') return;
   const percentageValue = Math.max(0, Math.min(100, Number(event.target.value) || 0));
   emit('update:modelValue', Math.round((percentageValue / 100) * props.totalTime));
+}
+
+function finishPercentageInput(event) {
+  event.target.value = percentage.value;
+  emit('adjust-end');
 }
 
 function handlePaceInput(event) {
@@ -184,6 +191,7 @@ function finishPaceInput() {
 
   // The parent may clamp/reject a pace to keep locked triathlon splits valid.
   paceInput.value = props.paceValue;
+  emit('adjust-end');
 }
 
 function normalizePaceValue(value) {
@@ -222,11 +230,10 @@ function blurInput(event) {
   padding: 20px;
   margin-bottom: 16px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition: box-shadow 0.2s;
 }
 
 .discipline-slider:hover {
-  transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
@@ -388,6 +395,7 @@ function blurInput(event) {
   -webkit-appearance: none;
   appearance: none;
   cursor: pointer;
+  touch-action: pan-y;
 }
 
 .slider::-webkit-slider-thumb {

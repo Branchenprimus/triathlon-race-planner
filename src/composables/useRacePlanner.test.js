@@ -179,3 +179,31 @@ test('invalid live times, distances and pace do not corrupt state; nutrition rem
   p.updateDiscipline('run', 0);
   assert.equal(p.totalSeconds.value, 0);
 });
+
+test('dragging a split back and forth (even through zero) restores the original distribution', () => {
+  const p = createRacePlanner();
+  const before = { ...p.config.value.disciplines };
+  p.beginAdjust();
+  for (const value of [before.swim + 3000, 10800, 0, 9000, 1, before.swim + 777, before.swim]) p.updateDiscipline('swim', value);
+  p.endAdjust();
+  assert.deepEqual({ ...p.config.value.disciplines }, before);
+  assert.equal(p.totalSeconds.value, 10800);
+});
+
+test('target slider drag to the locked minimum and back keeps proportions; numeric targets are validated', () => {
+  const p = createRacePlanner();
+  const before = { ...p.config.value.disciplines };
+  const { min, max } = p.targetRange.value;
+  assert.ok(min <= 10800 && max >= 10800 && min >= before.t1 + before.t2);
+  p.beginAdjust();
+  for (const value of [max, min, before.t1 + before.t2, 7200, 10800]) p.setTargetTime(value);
+  p.endAdjust();
+  assert.deepEqual({ ...p.config.value.disciplines }, before);
+  for (const value of [-1, NaN, Infinity, 360000]) p.setTargetTime(value);
+  assert.equal(p.config.value.targetTimeSeconds, 10800);
+  p.selectSport('running');
+  const range = p.targetRange.value;
+  p.setTargetTime(range.max);
+  assert.equal(p.totalSeconds.value, range.max);
+  assert.deepEqual(p.targetRange.value, range); // stable while dragging inside the range
+});

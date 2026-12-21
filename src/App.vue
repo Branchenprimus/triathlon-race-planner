@@ -28,8 +28,12 @@
           </div>
           <div class="form-field">
             <label for="targetTime">Target Time (HH:MM:SS)</label>
-            <input id="targetTime" v-model="targetTimeInput" type="text" placeholder="HH:MM:SS"
-              @input="setTargetTime(targetTimeInput)" @blur="resetTarget" @keydown.enter="$event.target.blur()" />
+            <TimeInput id="targetTime" :model-value="config.targetTimeSeconds" @update:model-value="setTargetTime"
+              @focus="beginAdjust" @blur="endAdjust" />
+            <input id="targetTimeSlider" class="target-slider" type="range" :min="targetRange.min" :max="targetRange.max" step="60"
+              :value="config.targetTimeSeconds" aria-label="Target time slider" :aria-valuetext="secondsToTime(config.targetTimeSeconds)"
+              @pointerdown="beginAdjust" @input="onTargetSlider" @change="endAdjust" @blur="endAdjust" />
+            <div class="range-labels" aria-hidden="true"><span>{{ secondsToTime(targetRange.min) }}</span><span>{{ secondsToTime(targetRange.max) }}</span></div>
           </div>
           <div class="distance-fields">
             <div v-for="key in distanceKeys" :key="key" class="form-field">
@@ -45,10 +49,11 @@
         <div class="disciplines-section">
           <DisciplineSlider v-for="key in activeKeys" :key="`${state.selectedSport}-${key}`"
             :discipline="key" :label="disciplineInfo[key].label" :icon="disciplineInfo[key].icon"
-            :model-value="config.disciplines[key]" :max-value="isTriathlon ? config.targetTimeSeconds : Math.min(359999, Math.max(3600, totalSeconds * 2))"
+            :model-value="config.disciplines[key]" :max-value="isTriathlon ? config.targetTimeSeconds : targetRange.max"
             :total-time="totalSeconds" :is-locked="isTriathlon && config.lockedDisciplines[key]"
             :show-distribution="isTriathlon" :pace-value="paceValue(key)" :pace-unit="disciplineInfo[key].unit || ''"
-            @update:model-value="updateDiscipline(key, $event)" @update:pace-info="updatePace(key, $event)" @toggle-lock="toggleLock" />
+            @update:model-value="updateDiscipline(key, $event)" @update:pace-info="updatePace(key, $event)" @toggle-lock="toggleLock"
+            @adjust-start="beginAdjust" @adjust-end="endAdjust" />
         </div>
         <div class="summary-section valid">
           <div><span class="summary-label">Total Time</span><strong id="pace-total-duration">{{ secondsToTime(totalSeconds) }}</strong></div>
@@ -123,22 +128,27 @@
 </template>
 
 <script setup>
-import { computed, ref, watch, onUnmounted, nextTick } from 'vue';
+import { computed, onUnmounted, nextTick } from 'vue';
 import DisciplineSlider from './components/DisciplineSlider.vue';
+import TimeInput from './components/TimeInput.vue';
 import { createRacePlanner, SPORT_OPTIONS, RACE_PRESETS } from './composables/useRacePlanner.js';
 import { secondsToTime, calculateSwimPace, calculateBikeSpeed, calculateRunPace } from './utils/timeUtils.js';
 let storage = null;
 try { storage = typeof window === 'undefined' ? null : window.localStorage; } catch { /* Private browsing may deny storage access. */ }
 const planner = createRacePlanner(storage);
-const { state, config, activeKeys, totalSeconds, nutritionSummary: summary, selectSport, selectPreset,
-  setDistance, setTargetTime, updateDiscipline, updatePace, toggleLock, addProduct, removeProduct } = planner;
+const { state, config, activeKeys, totalSeconds, nutritionSummary: summary, targetRange, selectSport, selectPreset,
+  setDistance, setTargetTime, beginAdjust, endAdjust, updateDiscipline, updatePace, toggleLock, addProduct, removeProduct } = planner;
 onUnmounted(planner.stop);
 const isTriathlon = computed(() => state.selectedSport === 'triathlon');
 const presets = computed(() => RACE_PRESETS[state.selectedSport]);
 const distanceKeys = computed(() => Object.keys(config.value.distances));
-const targetTimeInput = ref(secondsToTime(config.value.targetTimeSeconds));
-const resetTarget = () => { targetTimeInput.value = secondsToTime(config.value.targetTimeSeconds); };
-watch(() => [state.selectedSport, config.value.targetTimeSeconds, config.value.selectedPreset], resetTarget);
+async function onTargetSlider(event) {
+  beginAdjust();
+  setTargetTime(Number(event.target.value));
+  // A rejected value (e.g. below locked splits) must not leave the thumb out of sync.
+  await nextTick();
+  if (Number(event.target.value) !== config.value.targetTimeSeconds) event.target.value = config.value.targetTimeSeconds;
+}
 const disciplineInfo = {
   swim: { label: 'Schwimmen', icon: '🏊‍♂️', unit: '/100m' },
   t1: { label: 'Wechselzone 1', icon: '🔄' },
@@ -197,6 +207,8 @@ h3 { color: #2c3e50; font-size: 20px; }
 .form-field input, .form-field select, .product-row input { width: 100%; min-width: 0; padding: 11px; font-size: 16px; color: #2c3e50; background: white; border: 2px solid #e0e0e0; border-radius: 8px; }
 .form-field input:focus, .form-field select:focus, .product-row input:focus { border-color: #667eea; }
 .form-field input:disabled { background: #f5f5f5; color: #666; opacity: 1; }
+.form-field input.target-slider { width: 100%; height: 8px; margin-top: 14px; padding: 0; border: 0; accent-color: #667eea; cursor: pointer; touch-action: pan-y; }
+.range-labels { display: flex; justify-content: space-between; margin-top: 4px; color: #626b77; font: 12px 'Courier New', monospace; }
 .distance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 12px; }
 .hint { color: #626b77; font-size: 13px; line-height: 1.6; }
 .card-note { margin-top: 16px; }
